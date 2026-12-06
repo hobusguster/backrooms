@@ -38,7 +38,7 @@ function broadcast(room, payload, except = null) {
 }
 
 function broadcastPlayers(room) {
-  const payload = {
+  broadcast(room, {
     t: 'players',
     list: [...room.clients].map((client) => ({
       id: client.id,
@@ -49,8 +49,7 @@ function broadcastPlayers(room) {
       lvl: client.level,
       san: client.sanity,
     })),
-  };
-  broadcast(room, payload);
+  });
 }
 
 function sendCurrentLevel(socket, room) {
@@ -92,6 +91,7 @@ const server = http.createServer(async (req, res) => {
     if (path.basename(filePath) === 'index.html') {
       let html = contents.toString('utf8');
       const scrollFix = `<style id="backrooms-scroll-fix">
+        html, body { height: 100%; }
         .screen {
           position: fixed !important;
           inset: 0 !important;
@@ -99,19 +99,30 @@ const server = http.createServer(async (req, res) => {
           height: 100dvh !important;
           display: none;
           overflow-x: hidden !important;
-          overflow-y: scroll !important;
+          overflow-y: auto !important;
           place-items: unset !important;
           align-items: flex-start !important;
           justify-content: center !important;
           -webkit-overflow-scrolling: touch;
           overscroll-behavior-y: contain;
           touch-action: pan-y;
+          pointer-events: auto !important;
         }
         .screen.on { display: flex !important; }
         .screen > .panel {
+          position: relative !important;
           flex: 0 0 auto !important;
-          margin: 28px auto !important;
+          width: min(620px, 100%) !important;
+          margin: 20px auto !important;
+          pointer-events: auto !important;
         }
+        .screen button, .screen input, .screen label {
+          position: relative;
+          z-index: 2;
+          pointer-events: auto !important;
+          touch-action: manipulation;
+        }
+        #gateScr .adminToggleWrap { padding-bottom: 24px; }
       </style>`;
       if (!html.includes('id="backrooms-scroll-fix"')) {
         html = html.replace('</head>', `${scrollFix}</head>`);
