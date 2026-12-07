@@ -1,5 +1,5 @@
 import http from 'node:http';
-import fs from 'node:fs/promises';
+import fs from 'node:promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -33,25 +33,29 @@ function send(socket, payload) {
   if (socket.readyState === 1) socket.send(JSON.stringify(payload));
 }
 
-function playersPayload(room) {
-  return [...room.clients].map((client) => ({
-    id: client.id,
-    name: client.playerName,
-    x: client.x,
-    y: client.y,
-    ang: client.ang,
-    lvl: client.level,
-    san: client.sanity,
-  }));
+function broadcast(room, payload, except = null) {
+  for (const client of room.clients) if (client !== except) send(client, payload);
 }
 
 function broadcastPlayers(room) {
-  const payload = { t: 'players', list: playersPayload(room) };
-  for (const client of room.clients) send(client, payload);
+  broadcast(room, {
+    t: 'players',
+    list: [...room.clients].map((client) => ({
+      id: client.id,
+      name: client.playerName,
+      x: client.x,
+      y: client.y,
+      ang: client.ang,
+      lvl: client.level,
+      san: client.sanity,
+    })),
+  });
 }
 
-function broadcast(room, payload, except = null) {
-  for (const client of room.clients) if (client !== except) send(client, payload);
+function sendCurrentLevel(socket, room) {
+  if (room.level !== null && room.seed !== null) {
+    send(socket, { t: 'seed', lvl: room.level, seed: room.seed });
+  }
 }
 
 const server = http.createServer(async (req, res) => {
@@ -87,11 +91,12 @@ const server = http.createServer(async (req, res) => {
     if (path.basename(filePath) === 'index.html') {
       let html = contents.toString('utf8');
       const buttonMarkup = '<button class="btn ghost" id="btnAdminToggle">สำหรับผู้สร้าง</button>';
-      const clickableButton = '<button type="button" class="btn ghost" id="btnAdminToggle" aria-controls="adminBox" aria-expanded="false" onclick="const box=document.getElementById(\'adminBox\'); const opened=box.classList.toggle(\'on\'); this.setAttribute(\'aria-expanded\', String(opened));">สำหรับผู้สร้าง</button>';
+      const clickableButton = '<button type="button" class="btn ghost" id="btnAdminToggle" aria-controls="adminBox" aria-expanded="false" onclick="const box=document.getElementById(\'adminBox\'); if (!box) return; const opened=box.classList.toggle(\'on\'); this.setAttribute(\'aria-expanded\', String(opened));">สำหรับผู้สร้าง</button>';
       html = html.replace(buttonMarkup, clickableButton);
       const scrollAndClickFix = `<style id="backrooms-scroll-click-fix">
         #gateScr {
           position: fixed !important;
+          z-index: 10000 !important;
           inset: 0 !important;
           display: block !important;
           overflow-x: hidden !important;
@@ -101,14 +106,21 @@ const server = http.createServer(async (req, res) => {
           pointer-events: auto !important;
         }
         #gateScr > .panel {
+          position: relative !important;
+          z-index: 1 !important;
           width: min(620px, 100%) !important;
           min-height: min-content !important;
           margin: 20px auto !important;
           pointer-events: auto !important;
         }
+        #gateScr .adminToggleWrap {
+          position: relative !important;
+          z-index: 2 !important;
+          pointer-events: auto !important;
+        }
         #gateScr #btnAdminToggle {
           position: relative !important;
-          z-index: 1000 !important;
+          z-index: 3 !important;
           display: inline-block !important;
           pointer-events: auto !important;
           cursor: pointer !important;
@@ -141,6 +153,7 @@ wss.on('connection', (socket) => {
   socket.level = 0;
   socket.sanity = 100;
   socket.lastChatAt = 0;
+  socket.ignoreJoinStartRequest = false;
 
   socket.on('message', (raw) => {
     let message;
@@ -151,12 +164,17 @@ wss.on('connection', (socket) => {
       if (socket.room) return;
       const roomName = String(message.room || 'main').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'main';
       const room = getRoom(roomName);
+      const joiningRunningRoom = room.level !== null;
       socket.room = room;
       socket.playerName = String(message.name || 'Player').trim().slice(0, 24) || 'Player';
       room.clients.add(socket);
       send(socket, { t: 'welcome', id: socket.id, room: room.name });
       broadcast(room, { t: 'join', id: socket.id, name: socket.playerName }, socket);
       broadcastPlayers(room);
+      if (joiningRunningRoom) {
+        socket.ignoreJoinStartRequest = true;
+        sendCurrentLevel(socket, room);
+      }
       return;
     }
 
@@ -166,12 +184,19 @@ wss.on('connection', (socket) => {
     if (message.t === 'nextLevel') {
       const requestedLevel = Number(message.lvl);
       if (!Number.isInteger(requestedLevel) || requestedLevel < 0 || requestedLevel > 10) return;
+      if (socket.ignoreJoinStartRequest) {
+        socket.ignoreJoinStartRequest = false;
+        if (room.level !== requestedLevel) {
+          sendCurrentLevel(socket, room);
+          return;
+        }
+      }
       if (room.level === null || room.level !== requestedLevel) {
         room.level = requestedLevel;
         room.seed = Math.floor(Math.random() * 0x7fffffff);
         broadcast(room, { t: 'seed', lvl: room.level, seed: room.seed });
       } else {
-        send(socket, { t: 'seed', lvl: room.level, seed: room.seed });
+        sendCurrentLevel(socket, room);
       }
       return;
     }
