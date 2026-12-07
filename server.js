@@ -129,22 +129,22 @@ const server = http.createServer(async (req, res) => {
           function installAdminControls() {
             const toggle = document.getElementById('btnAdminToggle');
             const box = document.getElementById('adminBox');
-            if (!toggle || !box || toggle.dataset.adminFixInstalled) return;
-            toggle.dataset.adminFixInstalled = 'true';
-            toggle.addEventListener('click', (event) => {
-              event.preventDefault();
-              event.stopImmediatePropagation();
-              const isOpen = box.classList.toggle('on');
-              toggle.setAttribute('aria-expanded', String(isOpen));
-              if (isOpen) document.getElementById('adminPass')?.focus();
-            }, true);
+            if (toggle && box && !toggle.dataset.adminFixInstalled) {
+              toggle.dataset.adminFixInstalled = 'true';
+              toggle.type = 'button';
+              toggle.onclick = () => {
+                const isOpen = box.classList.toggle('on');
+                toggle.setAttribute('aria-expanded', String(isOpen));
+                if (isOpen) document.getElementById('adminPass')?.focus();
+              };
+            }
 
             const generate = document.getElementById('btnGenCode');
             if (generate && !generate.dataset.adminFixInstalled) {
               generate.dataset.adminFixInstalled = 'true';
+              generate.type = 'button';
               generate.addEventListener('click', (event) => {
                 event.preventDefault();
-                event.stopImmediatePropagation();
                 const result = document.getElementById('adminResult');
                 const password = document.getElementById('adminPass')?.value || '';
                 const name = document.getElementById('adminName')?.value.trim() || '';
@@ -162,7 +162,7 @@ const server = http.createServer(async (req, res) => {
                   return;
                 }
                 result.textContent = codeForName(name);
-              }, true);
+              });
             }
           }
           if (document.readyState === 'loading') {
