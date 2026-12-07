@@ -1,5 +1,5 @@
 import http from 'node:http';
-import fs from 'node:fs/promises';
+import fs from 'node:promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -33,29 +33,25 @@ function send(socket, payload) {
   if (socket.readyState === 1) socket.send(JSON.stringify(payload));
 }
 
-function broadcast(room, payload, except = null) {
-  for (const client of room.clients) if (client !== except) send(client, payload);
+function playersPayload(room) {
+  return [...room.clients].map((client) => ({
+    id: client.id,
+    name: client.playerName,
+    x: client.x,
+    y: client.y,
+    ang: client.ang,
+    lvl: client.level,
+    san: client.sanity,
+  }));
 }
 
 function broadcastPlayers(room) {
-  broadcast(room, {
-    t: 'players',
-    list: [...room.clients].map((client) => ({
-      id: client.id,
-      name: client.playerName,
-      x: client.x,
-      y: client.y,
-      ang: client.ang,
-      lvl: client.level,
-      san: client.sanity,
-    })),
-  });
+  const payload = { t: 'players', list: playersPayload(room) };
+  for (const client of room.clients) send(client, payload);
 }
 
-function sendCurrentLevel(socket, room) {
-  if (room.level !== null && room.seed !== null) {
-    send(socket, { t: 'seed', lvl: room.level, seed: room.seed });
-  }
+function broadcast(room, payload, except = null) {
+  for (const client of room.clients) if (client !== except) send(client, payload);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -90,93 +86,38 @@ const server = http.createServer(async (req, res) => {
     let contents = await fs.readFile(filePath);
     if (path.basename(filePath) === 'index.html') {
       let html = contents.toString('utf8');
-      const scrollFix = `<style id="backrooms-scroll-fix">
-        html, body { height: 100%; }
-        .screen {
+      const buttonMarkup = '<button class="btn ghost" id="btnAdminToggle">สำหรับผู้สร้าง</button>';
+      const clickableButton = '<button type="button" class="btn ghost" id="btnAdminToggle" aria-controls="adminBox" aria-expanded="false" onclick="const box=document.getElementById(\'adminBox\'); const opened=box.classList.toggle(\'on\'); this.setAttribute(\'aria-expanded\', String(opened));">สำหรับผู้สร้าง</button>';
+      html = html.replace(buttonMarkup, clickableButton);
+      const scrollAndClickFix = `<style id="backrooms-scroll-click-fix">
+        #gateScr {
           position: fixed !important;
           inset: 0 !important;
-          height: 100vh !important;
-          height: 100dvh !important;
-          display: none;
+          display: block !important;
           overflow-x: hidden !important;
           overflow-y: auto !important;
-          place-items: unset !important;
-          align-items: flex-start !important;
-          justify-content: center !important;
           -webkit-overflow-scrolling: touch;
-          overscroll-behavior-y: contain;
           touch-action: pan-y;
           pointer-events: auto !important;
         }
-        .screen.on { display: flex !important; }
-        .screen > .panel {
-          position: relative !important;
-          flex: 0 0 auto !important;
+        #gateScr > .panel {
           width: min(620px, 100%) !important;
+          min-height: min-content !important;
           margin: 20px auto !important;
           pointer-events: auto !important;
         }
-        .screen button, .screen input, .screen label {
-          position: relative;
-          z-index: 2;
+        #gateScr #btnAdminToggle {
+          position: relative !important;
+          z-index: 1000 !important;
+          display: inline-block !important;
           pointer-events: auto !important;
-          touch-action: manipulation;
+          cursor: pointer !important;
+          touch-action: manipulation !important;
         }
-        #gateScr .adminToggleWrap { padding-bottom: 24px; }
+        #gateScr #adminBox.on { display: block !important; }
       </style>`;
-      const adminFix = `<script id="backrooms-admin-fix">
-        (() => {
-          function installAdminControls() {
-            const toggle = document.getElementById('btnAdminToggle');
-            const box = document.getElementById('adminBox');
-            if (toggle && box && !toggle.dataset.adminFixInstalled) {
-              toggle.dataset.adminFixInstalled = 'true';
-              toggle.type = 'button';
-              toggle.onclick = () => {
-                const isOpen = box.classList.toggle('on');
-                toggle.setAttribute('aria-expanded', String(isOpen));
-                if (isOpen) document.getElementById('adminPass')?.focus();
-              };
-            }
-
-            const generate = document.getElementById('btnGenCode');
-            if (generate && !generate.dataset.adminFixInstalled) {
-              generate.dataset.adminFixInstalled = 'true';
-              generate.type = 'button';
-              generate.addEventListener('click', (event) => {
-                event.preventDefault();
-                const result = document.getElementById('adminResult');
-                const password = document.getElementById('adminPass')?.value || '';
-                const name = document.getElementById('adminName')?.value.trim() || '';
-                if (password !== '676767') {
-                  result.textContent = 'รหัสผู้สร้างไม่ถูกต้อง';
-                  return;
-                }
-                if (!name) {
-                  result.textContent = 'กรุณากรอกชื่อผู้เล่น';
-                  document.getElementById('adminName')?.focus();
-                  return;
-                }
-                if (typeof codeForName !== 'function') {
-                  result.textContent = 'ระบบสร้างรหัสยังโหลดไม่สำเร็จ';
-                  return;
-                }
-                result.textContent = codeForName(name);
-              });
-            }
-          }
-          if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', installAdminControls, { once: true });
-          } else {
-            installAdminControls();
-          }
-        })();
-      </script>`;
-      if (!html.includes('id="backrooms-scroll-fix"')) {
-        html = html.replace('</head>', `${scrollFix}</head>`);
-      }
-      if (!html.includes('id="backrooms-admin-fix"')) {
-        html = html.replace('</body>', `${adminFix}</body>`);
+      if (!html.includes('id="backrooms-scroll-click-fix"')) {
+        html = html.replace('</head>', `${scrollAndClickFix}</head>`);
       }
       contents = Buffer.from(html);
     }
@@ -200,7 +141,6 @@ wss.on('connection', (socket) => {
   socket.level = 0;
   socket.sanity = 100;
   socket.lastChatAt = 0;
-  socket.ignoreJoinStartRequest = false;
 
   socket.on('message', (raw) => {
     let message;
@@ -211,17 +151,12 @@ wss.on('connection', (socket) => {
       if (socket.room) return;
       const roomName = String(message.room || 'main').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || 'main';
       const room = getRoom(roomName);
-      const joiningRunningRoom = room.level !== null;
       socket.room = room;
       socket.playerName = String(message.name || 'Player').trim().slice(0, 24) || 'Player';
       room.clients.add(socket);
       send(socket, { t: 'welcome', id: socket.id, room: room.name });
       broadcast(room, { t: 'join', id: socket.id, name: socket.playerName }, socket);
       broadcastPlayers(room);
-      if (joiningRunningRoom) {
-        socket.ignoreJoinStartRequest = true;
-        sendCurrentLevel(socket, room);
-      }
       return;
     }
 
@@ -231,19 +166,12 @@ wss.on('connection', (socket) => {
     if (message.t === 'nextLevel') {
       const requestedLevel = Number(message.lvl);
       if (!Number.isInteger(requestedLevel) || requestedLevel < 0 || requestedLevel > 10) return;
-      if (socket.ignoreJoinStartRequest) {
-        socket.ignoreJoinStartRequest = false;
-        if (room.level !== requestedLevel) {
-          sendCurrentLevel(socket, room);
-          return;
-        }
-      }
       if (room.level === null || room.level !== requestedLevel) {
         room.level = requestedLevel;
         room.seed = Math.floor(Math.random() * 0x7fffffff);
         broadcast(room, { t: 'seed', lvl: room.level, seed: room.seed });
       } else {
-        sendCurrentLevel(socket, room);
+        send(socket, { t: 'seed', lvl: room.level, seed: room.seed });
       }
       return;
     }
