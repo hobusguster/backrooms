@@ -124,8 +124,59 @@ const server = http.createServer(async (req, res) => {
         }
         #gateScr .adminToggleWrap { padding-bottom: 24px; }
       </style>`;
+      const adminFix = `<script id="backrooms-admin-fix">
+        (() => {
+          function installAdminControls() {
+            const toggle = document.getElementById('btnAdminToggle');
+            const box = document.getElementById('adminBox');
+            if (!toggle || !box || toggle.dataset.adminFixInstalled) return;
+            toggle.dataset.adminFixInstalled = 'true';
+            toggle.addEventListener('click', (event) => {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+              const isOpen = box.classList.toggle('on');
+              toggle.setAttribute('aria-expanded', String(isOpen));
+              if (isOpen) document.getElementById('adminPass')?.focus();
+            }, true);
+
+            const generate = document.getElementById('btnGenCode');
+            if (generate && !generate.dataset.adminFixInstalled) {
+              generate.dataset.adminFixInstalled = 'true';
+              generate.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                const result = document.getElementById('adminResult');
+                const password = document.getElementById('adminPass')?.value || '';
+                const name = document.getElementById('adminName')?.value.trim() || '';
+                if (password !== '676767') {
+                  result.textContent = 'รหัสผู้สร้างไม่ถูกต้อง';
+                  return;
+                }
+                if (!name) {
+                  result.textContent = 'กรุณากรอกชื่อผู้เล่น';
+                  document.getElementById('adminName')?.focus();
+                  return;
+                }
+                if (typeof codeForName !== 'function') {
+                  result.textContent = 'ระบบสร้างรหัสยังโหลดไม่สำเร็จ';
+                  return;
+                }
+                result.textContent = codeForName(name);
+              }, true);
+            }
+          }
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', installAdminControls, { once: true });
+          } else {
+            installAdminControls();
+          }
+        })();
+      </script>`;
       if (!html.includes('id="backrooms-scroll-fix"')) {
         html = html.replace('</head>', `${scrollFix}</head>`);
+      }
+      if (!html.includes('id="backrooms-admin-fix"')) {
+        html = html.replace('</body>', `${adminFix}</body>`);
       }
       contents = Buffer.from(html);
     }
